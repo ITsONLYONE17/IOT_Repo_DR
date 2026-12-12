@@ -1,4 +1,7 @@
-import mysql from 'mysql2/promise'; //
+import dotenv from 'dotenv';
+import mysql from 'mysql2/promise';
+
+dotenv.config({ path: new URL('.env', import.meta.url) });
 
 // Create a connection pool
 const pool = mysql.createPool({

@@ -1,17 +1,19 @@
-import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { query } from './connection.js';
-import { sendTextMessage } from './twilio.js';
+import { query } from './Model/connection.js';
+import { sendTextMessage } from './Model/twilio.js';
 
 const app = express();
 const port = process.env.PORT || 3000;
+const serverDirectory = path.dirname(fileURLToPath(import.meta.url));
+const publicDirectory = path.join(serverDirectory, 'Public');
 
 app.use(express.json());
+app.use(express.static(publicDirectory));
 
 app.get('/', (request, response) => {
-    response.sendFile(path.join(path.dirname(fileURLToPath(import.meta.url)), 'main.html'));
+    response.sendFile(path.join(publicDirectory, 'main.html'));
 });
 
 app.post('/pa3/', async (request, response) => {
