@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chart.js Dashboard</title>
+</head>
+
+<body>
+
+    <h1>Data Visualization Dashboard</h1>
+    <p>Exploring data using Chart.js</p>
+
+    <div class="dashboard">
+        <label for="dataType">Select Data:</label>
+
+        <select id="dataType">
+            <option value="temp">Temperature</option>
+            <option value="humidity">Humidity</option>
+        </select>
+        <button id="last10">Last 10 Readings</button>
+        <button id="last25">Last 25 Readings</button>
+        <button id="showAll">Show All</button>
+        <div class="chart-container">
+            <h2>Sensor Readings</h2>
+            <div class="chart-wrapper">
+                <canvas id="sensorChart"></canvas>
+            </div>
+        </div>
+
+
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="script.js"></script>
+
+</body>
+
+</html>
