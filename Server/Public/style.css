@@ -1,0 +1,158 @@
+:root {
+    color-scheme: light;
+    font-family: Inter, "Segoe UI", Arial, sans-serif;
+    color: #202a3b;
+    background: #f4f6fa;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    min-width: 320px;
+    min-height: 100vh;
+    margin: 0;
+}
+
+.dashboard {
+    width: min(1120px, calc(100% - 48px));
+    margin: 0 auto;
+    padding: 64px 0;
+}
+
+.dashboard-header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    margin-bottom: 32px;
+}
+
+.eyebrow {
+    margin: 0 0 10px;
+    color: #5278e8;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+h1,
+h2,
+p {
+    margin-top: 0;
+}
+
+h1 {
+    margin-bottom: 8px;
+    font-size: clamp(2rem, 4vw, 2.6rem);
+    letter-spacing: -0.04em;
+}
+
+.intro {
+    margin-bottom: 0;
+    color: #778196;
+    font-size: 1rem;
+}
+
+.status {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    flex-shrink: 0;
+    padding: 10px 14px;
+    border: 1px solid #e3e8f0;
+    border-radius: 999px;
+    background: #fff;
+    color: #657187;
+    font-size: 0.85rem;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #efb34c;
+}
+
+.charts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 22px;
+}
+
+.chart-card {
+    min-width: 0;
+    padding: 24px;
+    border: 1px solid #e8ebf1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 24px rgb(34 49 75 / 5%);
+}
+
+.card-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 20px;
+}
+
+.card-heading h2 {
+    margin-bottom: 6px;
+    font-size: 1.1rem;
+}
+
+.card-heading p {
+    margin-bottom: 0;
+    color: #8992a3;
+    font-size: 0.88rem;
+}
+
+.chart-key {
+    width: 10px;
+    height: 10px;
+    margin-top: 5px;
+    flex-shrink: 0;
+    border-radius: 50%;
+}
+
+.sound-key {
+    background: #5278e8;
+}
+
+.button-key {
+    background: #21a889;
+}
+
+.chart-wrapper {
+    position: relative;
+    height: 300px;
+}
+
+@media (max-width: 760px) {
+    .dashboard {
+        width: min(100% - 32px, 560px);
+        padding: 40px 0;
+    }
+
+    .dashboard-header {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .charts {
+        grid-template-columns: 1fr;
+        gap: 16px;
+    }
+
+    .chart-card {
+        padding: 20px;
+    }
+
+    .chart-wrapper {
+        height: 260px;
+    }
+}

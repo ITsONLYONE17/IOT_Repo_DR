@@ -1,38 +1,147 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Chart.js Dashboard</title>
+    <meta name="description" content="A simple dashboard for IoT sensor readings.">
+    <title>IoT Sensor Dashboard</title>
+    <link rel="stylesheet" href="style.css">
 </head>
-
 <body>
-
-    <h1>Data Visualization Dashboard</h1>
-    <p>Exploring data using Chart.js</p>
-
-    <div class="dashboard">
-        <label for="dataType">Select Data:</label>
-
-        <select id="dataType">
-            <option value="temp">Temperature</option>
-            <option value="humidity">Humidity</option>
-        </select>
-        <button id="last10">Last 10 Readings</button>
-        <button id="last25">Last 25 Readings</button>
-        <button id="showAll">Show All</button>
-        <div class="chart-container">
-            <h2>Sensor Readings</h2>
-            <div class="chart-wrapper">
-                <canvas id="sensorChart"></canvas>
+    <main class="dashboard">
+        <header class="dashboard-header">
+            <div>
+                <p class="eyebrow">IoT MONITORING</p>
+                <h1>Sensor dashboard</h1>
+                <p class="intro">A live view of activity from your connected device.</p>
             </div>
-        </div>
+            <span class="status">
+                <span class="status-dot"></span>
+                <span id="dataStatusText">Waiting for data</span>
+            </span>
+        </header>
 
+        <section class="charts" aria-label="Sensor charts">
+            <article class="chart-card">
+                <div class="card-heading">
+                    <div>
+                        <h2>Sound detected</h2>
+                        <p>Detections per 5-minute interval</p>
+                    </div>
+                    <span class="chart-key sound-key" aria-hidden="true"></span>
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="soundChart" aria-label="Line chart showing sound detection over time"></canvas>
+                </div>
+            </article>
 
-    </div>
+            <article class="chart-card">
+                <div class="card-heading">
+                    <div>
+                        <h2>Button pressed</h2>
+                        <p>Button activity over time</p>
+                    </div>
+                    <span class="chart-key button-key" aria-hidden="true"></span>
+                </div>
+                <div class="chart-wrapper">
+                    <canvas id="buttonChart" aria-label="Line chart showing button presses over time"></canvas>
+                </div>
+            </article>
+        </section>
+    </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-</body>
+    <script>
+        const chartOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                intersect: false,
+                mode: 'index'
+            },
+            plugins: {
+                legend: { display: false },
+                tooltip: {
+                    callbacks: {
+                        label: (context) => `${context.parsed.y} detections`
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { color: '#778196' },
+                    title: {
+                        display: true,
+                        text: 'Time',
+                        color: '#778196'
+                    }
+                },
+                y: {
+                    min: 0,
+                    max: 1,
+                    ticks: {
+                        color: '#778196',
+                        precision: 0
+                    },
+                    beginAtZero: true,
+                    grid: { color: '#edf0f5' }
+                }
+            }
+        };
 
+        function createLineChart(canvasId, label, color) {
+            return new Chart(document.getElementById(canvasId), {
+                type: 'line',
+                data: {
+                    labels: [],
+                    datasets: [{
+                        label,
+                        data: [],
+                        borderColor: color,
+                        backgroundColor: color,
+                        borderWidth: 3,
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                        tension: 0.3
+                    }]
+                },
+                options: chartOptions
+            });
+        }
+
+        const soundChart = createLineChart('soundChart', 'Sound detected', '#5278e8');
+        createLineChart('buttonChart', 'Button pressed', '#21a889');
+
+        async function loadSoundReadings() {
+            const statusText = document.getElementById('dataStatusText');
+
+            try {
+                const response = await fetch('/iot-dr/sound');
+                if (!response.ok) {
+                    throw new Error(`Sound readings request failed: ${response.status}`);
+                }
+
+                const readings = await response.json();
+                soundChart.data.labels = readings.map((reading) =>
+                    new Date(reading.interval_start).toLocaleString()
+                );
+                soundChart.data.datasets[0].data = readings.map((reading) =>
+                    Number(reading.detections)
+                );
+                soundChart.update();
+
+                statusText.textContent = readings.length
+                    ? `${readings.length} five-minute intervals loaded`
+                    : 'No readings yet';
+            } catch (error) {
+                console.error('Unable to load sound readings:', error);
+                statusText.textContent = 'Unable to load sound readings';
+            }
+        }
+
+        loadSoundReadings();
+        setInterval(loadSoundReadings, 5000);
+    </script>
+</body>
 </html>

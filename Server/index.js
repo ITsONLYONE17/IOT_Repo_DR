@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { query } from './Model/connection.js';
 import { sendTextMessage } from './Model/twilio.js';
+import {getAll} from './Model/model.js';
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -16,7 +17,19 @@ app.get('/', (request, response) => {
     response.sendFile(path.join(publicDirectory, 'main.html'));
 });
 
-app.post('/pa3/', async (request, response) => {
+app.get('/iot-dr/sound', async (request, response) => {
+    try {
+        const readings = await query(
+            'SELECT FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(`time`) / 300) * 300) AS interval_start, SUM(sound_detected) AS detections FROM IoT_DR GROUP BY FLOOR(UNIX_TIMESTAMP(`time`) / 300) ORDER BY interval_start ASC'
+        );
+        return response.status(200).json(readings);
+    } catch (error) {
+        console.error('Failed to fetch sound readings:', error);
+        return response.status(500).json({ message: 'Failed to fetch sound readings' });
+    }
+});
+
+app.post('/', async (request, response) => {
     const body = request.body;
     const potValue = typeof body === 'number'
         ? body
@@ -51,6 +64,61 @@ app.post('/pa3/', async (request, response) => {
             id: result.insertId,
             smsSent: false
         });
+    }
+});
+
+app.post('/iot-dr', async (request, response) => {
+    const body = request.body;
+    const isBooleanValue = (value) =>
+        typeof value === 'boolean' || value === 0 || value === 1;
+
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return response.status(400).json({ message: 'A JSON object is required' });
+    }
+
+    const { sound_detected, button_pressed, session_paused } = body;
+    const pauseDuration = body.pause_duration ?? null;
+
+    if (
+        !isBooleanValue(sound_detected) ||
+        !isBooleanValue(button_pressed) ||
+        !isBooleanValue(session_paused)
+    ) {
+        return response.status(400).json({
+            message: 'sound_detected, button_pressed, and session_paused must be booleans'
+        });
+    }
+
+    if (pauseDuration !== null) {
+        const durationMatch = typeof pauseDuration === 'string'
+            ? pauseDuration.match(/^(\d{2,3}):[0-5]\d:[0-5]\d$/)
+            : null;
+
+        if (!durationMatch || Number(durationMatch[1]) > 838) {
+            return response.status(400).json({
+                message: 'pause_duration must be null or a valid MySQL TIME value'
+            });
+        }
+    }
+
+    try {
+        const result = await query(
+            'INSERT INTO IoT_DR (`time`, sound_detected, button_pressed, session_paused, pause_duration) VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?)',
+            [
+                sound_detected ? 1 : 0,
+                button_pressed ? 1 : 0,
+                session_paused ? 1 : 0,
+                pauseDuration
+            ]
+        );
+
+        return response.status(201).json({
+            message: 'IoT reading saved',
+            id: result.insertId
+        });
+    } catch (error) {
+        console.error('Failed to save IoT reading:', error);
+        return response.status(500).json({ message: 'Failed to save IoT reading' });
     }
 });
 
