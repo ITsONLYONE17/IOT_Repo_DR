@@ -1,18 +1,19 @@
 #include <WiFiS3.h>
+//This
 
 // Configure these values for the board and network before uploading.
-char ssid[] = "YOUR_WIFI_SSID";
-char pass[] = "YOUR_WIFI_PASSWORD";
-const char SERVER_HOST[] = "YOUR_SERVER_IP";
+char ssid[] = "CenturyLink2246_EXT";
+char pass[] = "axsjejfjn4r92b";
+const char SERVER_HOST[] = "192.168.0.202";
 const uint16_t SERVER_PORT = 3000;
 const char SERVER_PATH[] = "/iot-dr";
 
 // Defaults for an Uno R4 WiFi with digital-output sound sensor and button.
 const uint8_t SOUND_SENSOR_PIN = 2;
+const uint8_t LED_PIN = 13;
 const uint8_t BUTTON_PIN = 3;
-const uint8_t SOUND_ACTIVE_STATE = LOW;
 
-const unsigned long SAMPLE_INTERVAL_MS = 500;
+const unsigned long SAMPLE_INTERVAL_MS = 100;
 const unsigned long BUTTON_DEBOUNCE_MS = 40;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 5000;
 const unsigned long HTTP_TIMEOUT_MS = 5000;
@@ -21,16 +22,23 @@ WiFiClient client;
 
 bool sessionPaused = false;
 bool soundDetectedPending = false;
+volatile bool soundEventDetected = false;
 bool buttonPressedPending = false;
 bool pauseDurationPending = false;
 String completedPauseDuration;
 
 int lastButtonReading = HIGH;
 int stableButtonState = HIGH;
+bool ledIsOn = false;
 unsigned long lastDebounceAt = 0;
 unsigned long pauseStartedAt = 0;
 unsigned long lastSampleAt = 0;
 unsigned long lastWiFiAttemptAt = 0;
+
+// Capture brief pulses even while the synchronous HTTP request blocks loop().
+void onSoundDetected() {
+  soundEventDetected = true;
+}
 
 String formatDuration(unsigned long durationMs) {
   const unsigned long totalSeconds = durationMs / 1000UL;
@@ -88,6 +96,7 @@ void updateButton(unsigned long now) {
   }
 
   buttonPressedPending = true;
+  Serial.println("Button pressed");
   sessionPaused = !sessionPaused;
 
   if (sessionPaused) {
@@ -167,7 +176,14 @@ bool postReading(const String& body) {
 void setup() {
   Serial.begin(9600);
   pinMode(SOUND_SENSOR_PIN, INPUT);
+  pinMode(LED_PIN, OUTPUT);
   pinMode(BUTTON_PIN, INPUT_PULLUP);
+  digitalWrite(LED_PIN, LOW);
+  attachInterrupt(
+    digitalPinToInterrupt(SOUND_SENSOR_PIN),
+    onSoundDetected,
+    RISING
+  );
 
   lastButtonReading = digitalRead(BUTTON_PIN);
   stableButtonState = lastButtonReading;
@@ -191,8 +207,16 @@ void loop() {
   const unsigned long now = millis();
   updateButton(now);
 
-  if (digitalRead(SOUND_SENSOR_PIN) == SOUND_ACTIVE_STATE) {
+  noInterrupts();
+  const bool soundDetected = soundEventDetected;
+  soundEventDetected = false;
+  interrupts();
+
+  if (soundDetected) {
     soundDetectedPending = true;
+    ledIsOn = !ledIsOn;
+    digitalWrite(LED_PIN, ledIsOn ? HIGH : LOW);
+    Serial.println("Sound detected; toggled LED.");
   }
 
   if (now - lastSampleAt < SAMPLE_INTERVAL_MS) {
