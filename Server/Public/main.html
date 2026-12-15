@@ -11,9 +11,8 @@
     <main class="dashboard">
         <header class="dashboard-header">
             <div>
-                <p class="eyebrow">IoT MONITORING</p>
-                <h1>Sensor dashboard</h1>
-                <p class="intro">A live view of activity from your connected device.</p>
+                <h1>DnD Sound Sensor</h1>
+                <p class="intro">Run this during DnD to monitor how loud you and your friends are being, and make manual pauses if you think needed!</p>
             </div>
             <span class="status">
                 <span class="status-dot"></span>
@@ -26,32 +25,76 @@
                 <div class="card-heading">
                     <div>
                         <h2>Sound detected</h2>
-                        <p>Detections per 5-minute interval</p>
+                        <p id="soundRangeDescription">Detections per minute over the last 10 minutes</p>
                     </div>
-                    <span class="chart-key sound-key" aria-hidden="true"></span>
+                    <div class="sound-controls">
+                        <label for="soundRange">Range</label>
+                        <select id="soundRange">
+                            <option value="10" selected>10 minutes</option>
+                            <option value="30">30 minutes</option>
+                            <option value="60">1 hour</option>
+                        </select>
+                        <span class="chart-key sound-key" aria-hidden="true"></span>
+                    </div>
                 </div>
-                <div class="chart-wrapper">
-                    <canvas id="soundChart" aria-label="Line chart showing sound detection over time"></canvas>
+                <div class="chart-wrapper sound-chart-wrapper">
+                    <canvas id="soundChart" aria-label="Line chart showing sound detections per minute over the selected time range"></canvas>
                 </div>
+                <section class="sound-stats" aria-label="Sound detection summary">
+                    <article class="stat-card">
+                        <h3>Total detections</h3>
+                        <p id="totalDetections" class="stat-value">—</p>
+                    </article>
+                    <article class="stat-card">
+                        <h3>Average detections per minute</h3>
+                        <p id="averageDetections" class="stat-value">—</p>
+                    </article>
+                    <article class="stat-card">
+                        <h3>Loudest moment</h3>
+                        <p id="loudestMoment" class="stat-value">—</p>
+                    </article>
+                </section>
             </article>
 
-            <article class="chart-card">
+            <article class="chart-card pause-card">
                 <div class="card-heading">
                     <div>
-                        <h2>Button pressed</h2>
-                        <p>Button activity over time</p>
+                        <h2>Pause periods</h2>
+                        <p>Pause and resume times recorded from the button</p>
                     </div>
-                    <span class="chart-key button-key" aria-hidden="true"></span>
                 </div>
-                <div class="chart-wrapper">
-                    <canvas id="buttonChart" aria-label="Line chart showing button presses over time"></canvas>
+                <div class="pause-table-wrapper">
+                    <table class="pause-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Pause #</th>
+                                <th scope="col">Duration</th>
+                                <th scope="col">Started</th>
+                                <th scope="col">Ended</th>
+                            </tr>
+                        </thead>
+                        <tbody id="pausePeriodsBody"></tbody>
+                    </table>
                 </div>
+                <p id="pausePeriodsStatus" class="table-status" aria-live="polite">
+                    Loading pause history...
+                </p>
             </article>
         </section>
     </main>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
+        const theme = getComputedStyle(document.documentElement);
+        const chartColors = {
+            midnight: theme.getPropertyValue('--midnight-violet').trim(),
+            grape: theme.getPropertyValue('--dusty-grape').trim(),
+            saffron: theme.getPropertyValue('--saffron').trim(),
+            text: theme.getPropertyValue('--text-primary').trim(),
+            labels: theme.getPropertyValue('--text-muted').trim(),
+            grid: theme.getPropertyValue('--chart-grid').trim()
+        };
+
         const chartOptions = {
             responsive: true,
             maintainAspectRatio: false,
@@ -62,6 +105,11 @@
             plugins: {
                 legend: { display: false },
                 tooltip: {
+                    backgroundColor: chartColors.midnight,
+                    titleColor: chartColors.saffron,
+                    bodyColor: chartColors.text,
+                    borderColor: chartColors.grape,
+                    borderWidth: 1,
                     callbacks: {
                         label: (context) => `${context.parsed.y} detections`
                     }
@@ -70,22 +118,29 @@
             scales: {
                 x: {
                     grid: { display: false },
-                    ticks: { color: '#778196' },
+                    ticks: {
+                        color: chartColors.labels,
+                        maxTicksLimit: 11
+                    },
                     title: {
                         display: true,
                         text: 'Time',
-                        color: '#778196'
+                        color: chartColors.labels
                     }
                 },
                 y: {
                     min: 0,
-                    max: 1,
                     ticks: {
-                        color: '#778196',
+                        color: chartColors.labels,
                         precision: 0
                     },
                     beginAtZero: true,
-                    grid: { color: '#edf0f5' }
+                    grid: { color: chartColors.grid },
+                    title: {
+                        display: true,
+                        text: 'Detections',
+                        color: chartColors.labels
+                    }
                 }
             }
         };
@@ -110,38 +165,133 @@
             });
         }
 
-        const soundChart = createLineChart('soundChart', 'Sound detected', '#5278e8');
-        createLineChart('buttonChart', 'Button pressed', '#21a889');
+        const soundChart = createLineChart('soundChart', 'Sound detected', chartColors.saffron);
+        const soundRange = document.getElementById('soundRange');
 
         async function loadSoundReadings() {
             const statusText = document.getElementById('dataStatusText');
+            const rangeMinutes = Number(soundRange.value);
 
             try {
-                const response = await fetch('/iot-dr/sound');
+                const response = await fetch(`/iot-dr/sound?minutes=${rangeMinutes}`);
                 if (!response.ok) {
                     throw new Error(`Sound readings request failed: ${response.status}`);
                 }
 
                 const readings = await response.json();
-                soundChart.data.labels = readings.map((reading) =>
-                    new Date(reading.interval_start).toLocaleString()
+                const minuteInMs = 60 * 1000;
+                const latestMinute = Math.floor(Date.now() / minuteInMs) * minuteInMs;
+                const intervalStarts = Array.from({ length: rangeMinutes + 1 }, (_, index) =>
+                    latestMinute - (rangeMinutes - index) * minuteInMs
                 );
-                soundChart.data.datasets[0].data = readings.map((reading) =>
-                    Number(reading.detections)
+                const detectionsByMinute = new Map(
+                    readings.map((reading) => [
+                        Number(reading.minute_bucket) * minuteInMs,
+                        Number(reading.detections)
+                    ])
                 );
+
+                soundChart.data.labels = intervalStarts.map((intervalStart) =>
+                    new Date(intervalStart).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit'
+                    })
+                );
+                const detectionCounts = intervalStarts.map((intervalStart) =>
+                    detectionsByMinute.get(intervalStart) ?? 0
+                );
+                soundChart.data.datasets[0].data = detectionCounts;
                 soundChart.update();
 
+                const totalDetections = detectionCounts.reduce(
+                    (total, count) => total + count,
+                    0
+                );
+                const loudestCount = Math.max(...detectionCounts);
+                const loudestIndex = detectionCounts.lastIndexOf(loudestCount);
+                document.getElementById('totalDetections').textContent =
+                    totalDetections.toLocaleString();
+                document.getElementById('averageDetections').textContent =
+                    `${(totalDetections / rangeMinutes).toFixed(1)} / min`;
+                document.getElementById('loudestMoment').textContent = loudestCount > 0
+                    ? `${soundChart.data.labels[loudestIndex]} — ${loudestCount} detections`
+                    : 'No detections';
+
+                const rangeLabel = rangeMinutes === 60
+                    ? '1 hour'
+                    : `${rangeMinutes} minutes`;
+                document.getElementById('soundRangeDescription').textContent =
+                    `Detections per minute over the last ${rangeLabel}`;
                 statusText.textContent = readings.length
-                    ? `${readings.length} five-minute intervals loaded`
-                    : 'No readings yet';
+                    ? `Last ${rangeLabel} loaded`
+                    : `No readings in the last ${rangeLabel}`;
             } catch (error) {
                 console.error('Unable to load sound readings:', error);
                 statusText.textContent = 'Unable to load sound readings';
             }
         }
 
+        function formatPauseTimestamp(value) {
+            return new Date(value).toLocaleString([], {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+                second: '2-digit'
+            });
+        }
+
+        async function loadPausePeriods() {
+            const tableBody = document.getElementById('pausePeriodsBody');
+            const statusText = document.getElementById('pausePeriodsStatus');
+
+            try {
+                const response = await fetch('/iot-dr/pauses');
+                if (!response.ok) {
+                    throw new Error(`Pause periods request failed: ${response.status}`);
+                }
+
+                const pauses = await response.json();
+                const rows = document.createDocumentFragment();
+
+                for (const pause of pauses) {
+                    const row = document.createElement('tr');
+                    const values = [
+                        pause.pause_number,
+                        pause.in_progress
+                            ? `${pause.duration} (ongoing)`
+                            : pause.duration,
+                        formatPauseTimestamp(pause.started_at),
+                        pause.ended_at
+                            ? formatPauseTimestamp(pause.ended_at)
+                            : 'In progress'
+                    ];
+
+                    for (const value of values) {
+                        const cell = document.createElement('td');
+                        cell.textContent = String(value);
+                        row.append(cell);
+                    }
+
+                    rows.append(row);
+                }
+
+                tableBody.replaceChildren(rows);
+                statusText.textContent = pauses.length
+                    ? `${pauses.length} pause ${pauses.length === 1 ? 'period' : 'periods'}`
+                    : 'No pause periods recorded';
+            } catch (error) {
+                console.error('Unable to load pause periods:', error);
+                statusText.textContent = 'Unable to load pause history';
+            }
+        }
+
         loadSoundReadings();
+        soundRange.addEventListener('change', loadSoundReadings);
         setInterval(loadSoundReadings, 5000);
+        loadPausePeriods();
+        setInterval(loadPausePeriods, 5000);
     </script>
 </body>
 </html>

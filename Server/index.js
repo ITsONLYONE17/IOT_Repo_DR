@@ -18,9 +18,14 @@ app.get('/', (request, response) => {
 });
 
 app.get('/iot-dr/sound', async (request, response) => {
+    const requestedMinutes = Number(request.query.minutes);
+    const rangeMinutes = [10, 30, 60].includes(requestedMinutes)
+        ? requestedMinutes
+        : 10;
+
     try {
         const readings = await query(
-            'SELECT FROM_UNIXTIME(FLOOR(UNIX_TIMESTAMP(`time`) / 300) * 300) AS interval_start, SUM(sound_detected) AS detections FROM IoT_DR GROUP BY FLOOR(UNIX_TIMESTAMP(`time`) / 300) ORDER BY interval_start ASC'
+            `SELECT FLOOR(UNIX_TIMESTAMP(\`time\`) / 60) AS minute_bucket, SUM(sound_detected) AS detections FROM IoT_DR WHERE \`time\` >= CURRENT_TIMESTAMP - INTERVAL ${rangeMinutes} MINUTE GROUP BY FLOOR(UNIX_TIMESTAMP(\`time\`) / 60) ORDER BY minute_bucket ASC`
         );
         return response.status(200).json(readings);
     } catch (error) {
@@ -42,6 +47,76 @@ function formatMySqlTime(totalSeconds) {
     const seconds = String(totalSeconds % 60).padStart(2, '0');
     return `${hours}:${minutes}:${seconds}`;
 }
+
+app.get('/iot-dr/pauses', async (request, response) => {
+    try {
+        const events = await query(
+            'SELECT id, `time`, pause_duration, UNIX_TIMESTAMP(`time`) AS event_epoch, UNIX_TIMESTAMP(CURRENT_TIMESTAMP) AS current_epoch FROM IoT_DR WHERE button_pressed = 1 ORDER BY id ASC'
+        );
+        const pauses = [];
+        let activePause = null;
+
+        for (const event of events) {
+            const eventEpoch = Number(event.event_epoch);
+
+            if (event.pause_duration) {
+                const durationSeconds = durationToSeconds(String(event.pause_duration));
+                const pauseStart = activePause || {
+                    startedAt: new Date((eventEpoch - durationSeconds) * 1000),
+                    startedEpoch: eventEpoch - durationSeconds
+                };
+                pauses.push({
+                    pause_number: pauses.length + 1,
+                    duration: String(event.pause_duration),
+                    started_at: pauseStart.startedAt,
+                    ended_at: event.time,
+                    in_progress: false
+                });
+                activePause = null;
+                continue;
+            }
+
+            if (!activePause) {
+                activePause = {
+                    startedAt: event.time,
+                    startedEpoch: eventEpoch
+                };
+                continue;
+            }
+
+            pauses.push({
+                pause_number: pauses.length + 1,
+                duration: formatMySqlTime(
+                    Math.max(0, eventEpoch - activePause.startedEpoch)
+                ),
+                started_at: activePause.startedAt,
+                ended_at: event.time,
+                in_progress: false
+            });
+            activePause = null;
+        }
+
+        if (activePause) {
+            const latestEvent = events[events.length - 1];
+            const elapsedSeconds = Math.max(
+                0,
+                Number(latestEvent.current_epoch) - activePause.startedEpoch
+            );
+            pauses.push({
+                pause_number: pauses.length + 1,
+                duration: formatMySqlTime(elapsedSeconds),
+                started_at: activePause.startedAt,
+                ended_at: null,
+                in_progress: true
+            });
+        }
+
+        return response.status(200).json(pauses.reverse());
+    } catch (error) {
+        console.error('Failed to fetch pause periods:', error);
+        return response.status(500).json({ message: 'Failed to fetch pause periods' });
+    }
+});
 
 app.post('/', async (request, response) => {
     const body = request.body;
@@ -121,20 +196,20 @@ app.post('/iot-dr', async (request, response) => {
 
     try {
         const totalRows = await query(
-            'SELECT COALESCE(MAX(TIME_TO_SEC(total_pause_seconds)), 0) AS total_seconds FROM IoT_DR'
+            'SELECT COALESCE(MAX(TIME_TO_SEC(total_pause_time)), 0) AS total_seconds FROM IoT_DR'
         );
         const totalPauseSeconds =
             Number(totalRows[0].total_seconds) + pauseDurationSeconds;
 
         if (totalPauseSeconds > MYSQL_TIME_MAX_SECONDS) {
             return response.status(400).json({
-                message: 'total_pause_seconds exceeds the MySQL TIME limit; use a larger-range column type'
+                message: 'total_pause_time exceeds the MySQL TIME limit; use a larger-range column type'
             });
         }
 
         const totalPauseDuration = formatMySqlTime(totalPauseSeconds);
         const result = await query(
-            'INSERT INTO IoT_DR (`time`, sound_detected, button_pressed, session_paused, pause_duration, total_pause_seconds) VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)',
+            'INSERT INTO IoT_DR (`time`, sound_detected, button_pressed, session_paused, pause_duration, total_pause_time) VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)',
             [
                 sound_detected ? 1 : 0,
                 button_pressed ? 1 : 0,
