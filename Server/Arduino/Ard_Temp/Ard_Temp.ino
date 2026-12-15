@@ -4,7 +4,7 @@
 // Configure these values for the board and network before uploading.
 char ssid[] = "CenturyLink2246_EXT";
 char pass[] = "axsjejfjn4r92b";
-const char SERVER_HOST[] = "192.168.0.202";
+const char SERVER_HOST[] = "192.168.0.120";
 const uint16_t SERVER_PORT = 3000;
 const char SERVER_PATH[] = "/iot-dr";
 
@@ -13,7 +13,7 @@ const uint8_t SOUND_SENSOR_PIN = 2;
 const uint8_t LED_PIN = 13;
 const uint8_t BUTTON_PIN = 3;
 
-const unsigned long SAMPLE_INTERVAL_MS = 100;
+const unsigned long SAMPLE_INTERVAL_MS = 1000;
 const unsigned long BUTTON_DEBOUNCE_MS = 40;
 const unsigned long WIFI_RETRY_INTERVAL_MS = 5000;
 const unsigned long HTTP_TIMEOUT_MS = 5000;
@@ -23,14 +23,15 @@ WiFiClient client;
 bool sessionPaused = false;
 bool soundDetectedPending = false;
 volatile bool soundEventDetected = false;
+volatile bool buttonPressEventPending = false;
+volatile bool buttonPressHasBeenAccepted = false;
+volatile unsigned long lastButtonInterruptAt = 0;
+volatile unsigned long buttonPressEventAt = 0;
 bool buttonPressedPending = false;
 bool pauseDurationPending = false;
 String completedPauseDuration;
 
-int lastButtonReading = HIGH;
-int stableButtonState = HIGH;
 bool ledIsOn = false;
-unsigned long lastDebounceAt = 0;
 unsigned long pauseStartedAt = 0;
 unsigned long lastSampleAt = 0;
 unsigned long lastWiFiAttemptAt = 0;
@@ -38,6 +39,17 @@ unsigned long lastWiFiAttemptAt = 0;
 // Capture brief pulses even while the synchronous HTTP request blocks loop().
 void onSoundDetected() {
   soundEventDetected = true;
+}
+
+void onButtonPressed() {
+  const unsigned long now = millis();
+  if (!buttonPressHasBeenAccepted ||
+      now - lastButtonInterruptAt >= BUTTON_DEBOUNCE_MS) {
+    lastButtonInterruptAt = now;
+    buttonPressHasBeenAccepted = true;
+    buttonPressEventAt = now;
+    buttonPressEventPending = true;
+  }
 }
 
 String formatDuration(unsigned long durationMs) {
@@ -77,33 +89,16 @@ bool ensureWiFi(unsigned long now) {
   return false;
 }
 
-void updateButton(unsigned long now) {
-  const int reading = digitalRead(BUTTON_PIN);
-
-  if (reading != lastButtonReading) {
-    lastDebounceAt = now;
-    lastButtonReading = reading;
-  }
-
-  if (now - lastDebounceAt < BUTTON_DEBOUNCE_MS ||
-      reading == stableButtonState) {
-    return;
-  }
-
-  stableButtonState = reading;
-  if (stableButtonState != LOW) {
-    return;
-  }
-
+void handleButtonPress(unsigned long pressedAt) {
   buttonPressedPending = true;
   Serial.println("Button pressed");
   sessionPaused = !sessionPaused;
 
   if (sessionPaused) {
-    pauseStartedAt = now;
+    pauseStartedAt = pressedAt;
     Serial.println("Session paused.");
   } else {
-    completedPauseDuration = formatDuration(now - pauseStartedAt);
+    completedPauseDuration = formatDuration(pressedAt - pauseStartedAt);
     pauseDurationPending = true;
     Serial.print("Session resumed after ");
     Serial.println(completedPauseDuration);
@@ -184,9 +179,11 @@ void setup() {
     onSoundDetected,
     RISING
   );
-
-  lastButtonReading = digitalRead(BUTTON_PIN);
-  stableButtonState = lastButtonReading;
+  attachInterrupt(
+    digitalPinToInterrupt(BUTTON_PIN),
+    onButtonPressed,
+    FALLING
+  );
 
   Serial.println("Connecting to Wi-Fi...");
   WiFi.begin(ssid, pass);
@@ -205,12 +202,18 @@ void setup() {
 
 void loop() {
   const unsigned long now = millis();
-  updateButton(now);
 
   noInterrupts();
   const bool soundDetected = soundEventDetected;
   soundEventDetected = false;
+  const bool buttonWasPressed = buttonPressEventPending;
+  const unsigned long buttonPressedAt = buttonPressEventAt;
+  buttonPressEventPending = false;
   interrupts();
+
+  if (buttonWasPressed) {
+    handleButtonPress(buttonPressedAt);
+  }
 
   if (soundDetected) {
     soundDetectedPending = true;

@@ -29,6 +29,20 @@ app.get('/iot-dr/sound', async (request, response) => {
     }
 });
 
+const MYSQL_TIME_MAX_SECONDS = 838 * 3600 + 59 * 60 + 59;
+
+function durationToSeconds(duration) {
+    const [hours, minutes, seconds] = duration.split(':').map(Number);
+    return hours * 3600 + minutes * 60 + seconds;
+}
+
+function formatMySqlTime(totalSeconds) {
+    const hours = String(Math.floor(totalSeconds / 3600)).padStart(2, '0');
+    const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, '0');
+    const seconds = String(totalSeconds % 60).padStart(2, '0');
+    return `${hours}:${minutes}:${seconds}`;
+}
+
 app.post('/', async (request, response) => {
     const body = request.body;
     const potValue = typeof body === 'number'
@@ -101,14 +115,32 @@ app.post('/iot-dr', async (request, response) => {
         }
     }
 
+    const pauseDurationSeconds = pauseDuration === null
+        ? 0
+        : durationToSeconds(pauseDuration);
+
     try {
+        const totalRows = await query(
+            'SELECT COALESCE(MAX(TIME_TO_SEC(total_pause_seconds)), 0) AS total_seconds FROM IoT_DR'
+        );
+        const totalPauseSeconds =
+            Number(totalRows[0].total_seconds) + pauseDurationSeconds;
+
+        if (totalPauseSeconds > MYSQL_TIME_MAX_SECONDS) {
+            return response.status(400).json({
+                message: 'total_pause_seconds exceeds the MySQL TIME limit; use a larger-range column type'
+            });
+        }
+
+        const totalPauseDuration = formatMySqlTime(totalPauseSeconds);
         const result = await query(
-            'INSERT INTO IoT_DR (`time`, sound_detected, button_pressed, session_paused, pause_duration) VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?)',
+            'INSERT INTO IoT_DR (`time`, sound_detected, button_pressed, session_paused, pause_duration, total_pause_seconds) VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?, ?)',
             [
                 sound_detected ? 1 : 0,
                 button_pressed ? 1 : 0,
                 session_paused ? 1 : 0,
-                pauseDuration
+                pauseDuration,
+                totalPauseDuration
             ]
         );
 
