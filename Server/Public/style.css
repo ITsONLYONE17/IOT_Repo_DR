@@ -257,6 +257,51 @@ h1 {
     font-size: 0.85rem;
 }
 
+.pause-controls,
+.pause-filter,
+.pause-sort {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pause-controls {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+.pause-controls label {
+    color: var(--text-muted);
+    font-size: 0.85rem;
+}
+
+.pause-controls input,
+.pause-controls select,
+.pause-controls button {
+    min-height: 38px;
+    padding: 8px 10px;
+    border: 1px solid var(--dusty-grape);
+    border-radius: 8px;
+    background: var(--midnight-violet);
+    color: var(--text-primary);
+    font: inherit;
+}
+
+.pause-controls button {
+    cursor: pointer;
+}
+
+.pause-controls button:hover {
+    background: var(--dusty-grape);
+}
+
+.pause-controls input:focus-visible,
+.pause-controls select:focus-visible,
+.pause-controls button:focus-visible {
+    outline: 2px solid var(--saffron);
+    outline-offset: 2px;
+}
+
 @media (max-width: 760px) {
     .dashboard {
         width: min(100% - 32px, 560px);
@@ -287,6 +332,19 @@ h1 {
 
     .sound-controls {
         gap: 8px;
+    }
+
+    .card-heading {
+        flex-direction: column;
+    }
+
+    .pause-controls {
+        justify-content: flex-start;
+    }
+
+    .pause-filter,
+    .pause-sort {
+        flex-wrap: wrap;
     }
 
     .sound-stats {

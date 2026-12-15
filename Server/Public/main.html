@@ -62,6 +62,20 @@
                         <h2>Pause periods</h2>
                         <p>Pause and resume times recorded from the button</p>
                     </div>
+                    <div class="pause-controls">
+                        <div class="pause-filter">
+                            <label for="pauseDay">Day</label>
+                            <input id="pauseDay" type="date">
+                            <button id="clearPauseDay" type="button">All days</button>
+                        </div>
+                        <div class="pause-sort">
+                            <label for="pauseSort">Sort</label>
+                            <select id="pauseSort">
+                                <option value="newest" selected>Most recent</option>
+                                <option value="oldest">Oldest first</option>
+                            </select>
+                        </div>
+                    </div>
                 </div>
                 <div class="pause-table-wrapper">
                     <table class="pause-table">
@@ -242,8 +256,66 @@
             });
         }
 
-        async function loadPausePeriods() {
+        function localDateKey(value) {
+            const date = new Date(value);
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        const pauseDayFilter = document.getElementById('pauseDay');
+        const pauseSortOrder = document.getElementById('pauseSort');
+        let pausePeriods = [];
+
+        function renderPausePeriods() {
             const tableBody = document.getElementById('pausePeriodsBody');
+            const statusText = document.getElementById('pausePeriodsStatus');
+            const selectedDay = pauseDayFilter.value;
+            const visiblePauses = pausePeriods
+                .filter((pause) =>
+                    !selectedDay || localDateKey(pause.started_at) === selectedDay
+                )
+                .sort((first, second) => {
+                    const timeDifference =
+                        new Date(first.started_at) - new Date(second.started_at);
+                    return pauseSortOrder.value === 'oldest'
+                        ? timeDifference
+                        : -timeDifference;
+                });
+            const rows = document.createDocumentFragment();
+
+            for (const pause of visiblePauses) {
+                const row = document.createElement('tr');
+                const values = [
+                    pause.pause_number,
+                    pause.in_progress
+                        ? `${pause.duration} (ongoing)`
+                        : pause.duration,
+                    formatPauseTimestamp(pause.started_at),
+                    pause.ended_at
+                        ? formatPauseTimestamp(pause.ended_at)
+                        : 'In progress'
+                ];
+
+                for (const value of values) {
+                    const cell = document.createElement('td');
+                    cell.textContent = String(value);
+                    row.append(cell);
+                }
+
+                rows.append(row);
+            }
+
+            tableBody.replaceChildren(rows);
+            statusText.textContent = visiblePauses.length
+                ? `${visiblePauses.length} pause ${visiblePauses.length === 1 ? 'period' : 'periods'}${selectedDay ? ` on ${selectedDay}` : ''}`
+                : selectedDay
+                    ? `No pause periods on ${selectedDay}`
+                    : 'No pause periods recorded';
+        }
+
+        async function loadPausePeriods() {
             const statusText = document.getElementById('pausePeriodsStatus');
 
             try {
@@ -252,35 +324,8 @@
                     throw new Error(`Pause periods request failed: ${response.status}`);
                 }
 
-                const pauses = await response.json();
-                const rows = document.createDocumentFragment();
-
-                for (const pause of pauses) {
-                    const row = document.createElement('tr');
-                    const values = [
-                        pause.pause_number,
-                        pause.in_progress
-                            ? `${pause.duration} (ongoing)`
-                            : pause.duration,
-                        formatPauseTimestamp(pause.started_at),
-                        pause.ended_at
-                            ? formatPauseTimestamp(pause.ended_at)
-                            : 'In progress'
-                    ];
-
-                    for (const value of values) {
-                        const cell = document.createElement('td');
-                        cell.textContent = String(value);
-                        row.append(cell);
-                    }
-
-                    rows.append(row);
-                }
-
-                tableBody.replaceChildren(rows);
-                statusText.textContent = pauses.length
-                    ? `${pauses.length} pause ${pauses.length === 1 ? 'period' : 'periods'}`
-                    : 'No pause periods recorded';
+                pausePeriods = await response.json();
+                renderPausePeriods();
             } catch (error) {
                 console.error('Unable to load pause periods:', error);
                 statusText.textContent = 'Unable to load pause history';
@@ -291,6 +336,12 @@
         soundRange.addEventListener('change', loadSoundReadings);
         setInterval(loadSoundReadings, 5000);
         loadPausePeriods();
+        pauseDayFilter.addEventListener('change', renderPausePeriods);
+        pauseSortOrder.addEventListener('change', renderPausePeriods);
+        document.getElementById('clearPauseDay').addEventListener('click', () => {
+            pauseDayFilter.value = '';
+            renderPausePeriods();
+        });
         setInterval(loadPausePeriods, 5000);
     </script>
 </body>
